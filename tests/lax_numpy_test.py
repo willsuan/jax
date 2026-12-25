@@ -1700,6 +1700,17 @@ class LaxBackedNumpyTests(jtu.JaxTestCase):
     jnp_fun = lambda condition, x: jnp.asarray(x).compress(condition, axis=axis)
     self._CheckAgainstNumpy(np_fun, jnp_fun, args_maker)
 
+  @jtu.sample_product(size=[0, 2, 3, 5, 6])
+  def testCompressStableOrder(self, size):
+    # Truncation keeps the first selected entries. When padding, the
+    # unselected entries supply fill values in their original order.
+    condition = jnp.array([False, True, False, True, True, False])
+    a = jnp.arange(12).reshape(6, 2)
+    fill = -a - 1
+    f = jax.jit(partial(jnp.compress, axis=0, size=size))
+    expected = jnp.stack([a[1], a[3], a[4], fill[0], fill[2], fill[5]])
+    self.assertArraysEqual(f(condition, a, fill_value=fill), expected[:size])
+
   def testCompressExtractJitErrorMessage(self):
     # Without a static `size`, the output shape of compress/extract is
     # data-dependent, so they cannot be used within transformations like jit.

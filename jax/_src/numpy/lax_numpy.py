@@ -9094,6 +9094,22 @@ def extract(condition: ArrayLike, arr: ArrayLike,
   return compress(ravel(condition), ravel(arr), size=size, fill_value=fill_value)
 
 
+@api.jit
+def _compress_indices(condition: Array) -> Array:
+  """Order true entries before false entries, preserving order within each."""
+  n = condition.shape[0]
+  dtype = lax_utils.int_dtype_for_dim(n, signed=True)
+  indices = lax.iota(dtype, n)
+  if n == 0:
+    return indices
+  counts = reductions.cumsum(condition, axis=0, dtype=dtype)
+  # Each true entry goes after the preceding true entries. Each false entry
+  # goes after all true entries and the preceding false entries.
+  ranks = where(condition, counts - 1, (indices - counts) + counts[-1])
+  return indices.at[ranks].set(indices, unique_indices=True,
+                               wrap_negative_indices=False)
+
+
 @export
 def compress(condition: ArrayLike, a: ArrayLike, axis: int | None = None,
              *, size: int | None = None, fill_value: ArrayLike = 0, out: None = None) -> Array:
@@ -9190,7 +9206,7 @@ def compress(condition: ArrayLike, a: ArrayLike, axis: int | None = None,
   else:
     mask = expand_dims(condition_arr, range(1, arr.ndim))
     arr = where(mask, arr, array(fill_value, dtype=arr.dtype))
-    result = arr[argsort(condition_arr, stable=True, descending=True)][:size]
+    result = arr[_compress_indices(condition_arr)[:size]]
   return moveaxis(result, 0, axis)
 
 
