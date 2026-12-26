@@ -734,17 +734,20 @@ def _searchsorted_scan_impl(
   op = lax._sort_le_comparator if side == "left" else lax._sort_lt_comparator
   unsigned_dtype = np.uint64 if dtypes.iinfo(dtype).bits == 64 else np.uint32
   def body_fun(state, _):
-    low, high = state
-    mid = low + (high - low) // 2  # use this form to avoid overflow
+    # The insertion point is in [high - width, high]. A uniform width
+    # lets all queries share one scalar instead of carrying two bounds.
+    width, high = state
+    half = width // 2
+    mid = high - (width - half)
     go_left = op(query, sorted_arr[mid])
-    return (lax.select(go_left, low, mid), lax.select(go_left, mid, high)), ()
+    return (half, lax.select(go_left, mid, high)), ()
   n_levels = int(np.ceil(np.log2(n + 1)))
   sa_aval = core.typeof(sorted_arr)
   vma = tuple(sa_aval.mat.varying)
   sa_scalar_sh = sa_aval.sharding.update(spec=P())
-  init = (jnp.array(0, dtype=unsigned_dtype, out_sharding=sa_scalar_sh),
-          jnp.array(n, dtype=unsigned_dtype, out_sharding=sa_scalar_sh))
-  init = tuple(core.pvary(i, vma) for i in init)
+  length = jnp.array(n, dtype=unsigned_dtype, out_sharding=sa_scalar_sh)
+  length = core.pvary(length, vma)
+  init = (length, length)
   carry, _ = control_flow.scan(body_fun, init, (), length=n_levels,
                                unroll=n_levels if unrolled else 1)
   return carry[1].astype(dtype)

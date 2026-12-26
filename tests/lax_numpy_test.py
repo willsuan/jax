@@ -3042,6 +3042,15 @@ class LaxBackedNumpyTests(jtu.JaxTestCase):
     self._CheckAgainstNumpy(np_fun, jnp_fun, args_maker)
     self._CompileAndCheck(jnp_fun, args_maker)
 
+  @jtu.sample_product(method=['scan', 'scan_unrolled'], side=['left', 'right'])
+  def testSearchsortedAllInsertionPoints(self, method, side):
+    # An uneven split can leave one redundant entry in the next interval.
+    a = np.arange(13, dtype=np.int32)
+    q = np.arange(-1, 14, dtype=np.int32)[::-1]
+    expected = np.searchsorted(a, q, side=side).astype(np.int32)
+    self.assertArraysEqual(jnp.searchsorted(a, q, side=side, method=method),
+                           expected)
+
   @unittest.skipIf(
     platform.system() == "Windows",
     "Under Windows, NumPy throws if 2**32 is converted to an int32"
