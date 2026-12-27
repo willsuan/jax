@@ -3207,6 +3207,18 @@ def _scatter_addsub_jvp(
   return val_out, tangent_out
 
 
+def _scatter_addsub_linearize(
+    prim, _is_vjp, nzs, operand, indices, updates, **params):
+  # Materialize missing tangents in the linear computation. Otherwise a
+  # surrounding scan saves a full array of zeros for every iteration.
+  out = prim.bind(operand, indices, updates, **params)
+  def tangent(idx, _, g_operand, g_indices, g_updates):
+    del g_indices
+    return prim.bind(ad.instantiate_zeros(g_operand), idx,
+                     ad.instantiate_zeros(g_updates), **params)
+  return out, nzs[0] or nzs[2], indices, None, tangent
+
+
 def _scatter_addsub_transpose_rule(
     prim, t, operand, indices, updates, *, update_jaxpr, update_consts,
     dimension_numbers, indices_are_sorted, unique_indices, mode, out_sharding):
@@ -3377,6 +3389,7 @@ scatter_add_p = standard_primitive(
     memory_space_rule=_scatter_memory_space_rule,
     ur_rule=_scatter_ur_rule)
 ad.primitive_jvps[scatter_add_p] = partial(_scatter_addsub_jvp, scatter_add_p)
+ad.primitive_linearizations[scatter_add_p] = partial(_scatter_addsub_linearize, scatter_add_p)
 ad.primitive_transposes[scatter_add_p] = partial(_scatter_addsub_transpose_rule, scatter_add_p)
 batching.fancy_primitive_batchers[scatter_add_p] = partial(_scatter_batching_rule, scatter_add_p)
 lax_utils.register_unreduced_lojax(scatter_add_p, 'out_sharding')
@@ -3388,6 +3401,7 @@ scatter_sub_p = standard_primitive(
     memory_space_rule=_scatter_memory_space_rule
 )
 ad.primitive_jvps[scatter_sub_p] = partial(_scatter_addsub_jvp, scatter_sub_p)
+ad.primitive_linearizations[scatter_sub_p] = partial(_scatter_addsub_linearize, scatter_sub_p)
 ad.primitive_transposes[scatter_sub_p] = partial(_scatter_addsub_transpose_rule, scatter_sub_p)
 batching.fancy_primitive_batchers[scatter_sub_p] = partial(
     _scatter_batching_rule, scatter_sub_p)

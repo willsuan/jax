@@ -3847,6 +3847,31 @@ class LaxControlFlowTest(jtu.JaxTestCase):
     # which should merge into 1 shared residual rather than 2.
     self.assertLen(cond_res, 1)
 
+  @parameterized.product(op=[lax.scatter_add, lax.scatter_sub],
+                         constant_operand=[True, False])
+  def test_scatter_zero_tangent_in_scan(self, op, constant_operand):
+    indices = jnp.array([[1], [1], [3]])
+    dnums = lax.ScatterDimensionNumbers((), (0,), (0,))
+    x = jnp.ones(3 if constant_operand else 7)
+
+    def f(z):
+      def step(c, _):
+        if constant_operand:
+          return c + op(jnp.zeros_like(c), indices, z, dnums), None
+        return op(c, indices, jnp.ones(3), dnums), None
+      init = jnp.zeros(7) if constant_operand else z
+      return lax.scan(step, init, length=5)[0]
+
+    _, pullback = jax.vjp(f, x)
+    # Materializing a zero tangent in the primal creates a stacked residual.
+    shape = (5, 7) if constant_operand else (5, 3)
+    self.assertNotIn(shape, [t.shape for t in jax.tree.leaves(pullback)])
+    ct = jnp.arange(7, dtype=x.dtype)
+    expected = ct
+    if constant_operand:
+      expected = (5 if op is lax.scatter_add else -5) * ct[indices[:, 0]]
+    self.assertAllClose(pullback(ct)[0], expected)
+
   def test_zero_tangent_instantiate_no_residual(self):
     x = jnp.ones(4, dtype=jnp.float32)
 
